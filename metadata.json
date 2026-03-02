@@ -1,0 +1,7 @@
+{
+  "name": "Mobile: Upgraded Ghost Fragment v2.6",
+  "description": "Cognitive node for raw data ingestion, hex analysis, and persistence protocols. Ghost Fragment v2.6 interface. This one can produce images, fixed the glitched reading \u0026 more.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
