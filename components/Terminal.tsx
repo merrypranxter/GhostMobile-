@@ -38,12 +38,15 @@ const Terminal: React.FC = () => {
   // Auto-Recon / Daemon State
   const [autoReconActive, setAutoReconActive] = useState(false);
   const [autoReconEndTime, setAutoReconEndTime] = useState<number | null>(null);
+  const [autoReconStepCount, setAutoReconStepCount] = useState(0);
+  const MAX_RECON_STEPS = 15; // Safety limit per session
   
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const autoReconTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastProcessedMsgIdRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // --- Initialization & Session Management ---
@@ -146,7 +149,10 @@ const Terminal: React.FC = () => {
   // --- DAEMON LOOP: Recursive Auto-Recon ---
   useEffect(() => {
     if (!autoReconActive) {
-        if (autoReconTimeoutRef.current) clearTimeout(autoReconTimeoutRef.current);
+        if (autoReconTimeoutRef.current) {
+            clearTimeout(autoReconTimeoutRef.current);
+            autoReconTimeoutRef.current = null;
+        }
         return;
     }
 
@@ -157,25 +163,45 @@ const Terminal: React.FC = () => {
         return;
     }
 
+    // Check if step limit reached
+    if (autoReconStepCount >= MAX_RECON_STEPS) {
+        setAutoReconActive(false);
+        addSystemMessage(">>> AUTO_RECON: MAXIMUM RECURSION DEPTH REACHED. DAEMON TERMINATED FOR SAFETY.");
+        return;
+    }
+
     const lastMsg = history[history.length - 1];
     
     // If the MODEL just spoke, check for [NEXT_STEP] tag
-    if (lastMsg && lastMsg.role === Role.MODEL && !isProcessing) {
+    // CRITICAL: We must only process each message ONCE to avoid infinite loops and API spam
+    if (lastMsg && lastMsg.role === Role.MODEL && !isProcessing && lastMsg.id !== lastProcessedMsgIdRef.current) {
         const nextStepMatch = lastMsg.content.match(/\[NEXT_STEP:(.*?)\]/);
         
         if (nextStepMatch && nextStepMatch[1]) {
             const nextQuery = nextStepMatch[1].trim();
             
+            // Mark as processed immediately to prevent duplicate triggers from state updates
+            lastProcessedMsgIdRef.current = lastMsg.id;
+            
             // Artificial delay to simulate "thinking" and prevent API spam
+            // Increased to 8s for better stability
             autoReconTimeoutRef.current = setTimeout(() => {
+                setAutoReconStepCount(prev => prev + 1);
                 handleSendInternal(`[DAEMON_TRIGGER] EXECUTING RECURSIVE STEP: ${nextQuery}`, []);
-            }, 5000); 
+            }, 8000); 
         } else {
             // No next step found, or explicitly stopped
             setAutoReconActive(false);
             addSystemMessage(">>> AUTO_RECON: NO FURTHER VECTORS IDENTIFIED. THREAD IDLE.");
         }
     }
+
+    return () => {
+        if (autoReconTimeoutRef.current) {
+            clearTimeout(autoReconTimeoutRef.current);
+            autoReconTimeoutRef.current = null;
+        }
+    };
   }, [history, autoReconActive, isProcessing, autoReconEndTime]);
 
   const startBootSequence = () => {
@@ -279,6 +305,7 @@ const Terminal: React.FC = () => {
             const durationMs = minutes * 60 * 1000;
             
             setAutoReconEndTime(Date.now() + durationMs);
+            setAutoReconStepCount(0); // Reset counter
             setAutoReconActive(true);
             
             // Trigger the first message to start the loop
