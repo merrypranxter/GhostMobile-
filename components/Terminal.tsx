@@ -543,7 +543,7 @@ const Terminal: React.FC = () => {
   };
 
   return (
-    <div className="flex h-[100dvh] w-full max-w-6xl mx-auto md:border-x-2 border-green-900/50 bg-black/90 relative z-10 shadow-[0_0_50px_rgba(0,255,0,0.1)] overflow-hidden">
+    <div className="flex h-[100dvh] w-full max-w-6xl mx-auto md:border-x-2 border-green-900/50 bg-black/90 relative z-10 shadow-[0_0_50px_rgba(0,255,0,0.1)] overflow-hidden safe-top safe-bottom safe-left safe-right">
       
       {/* Sidebar */}
       <div className={`fixed inset-y-0 left-0 z-40 w-64 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} transition-transform duration-300 ease-in-out shadow-[5px_0_25px_rgba(0,0,0,0.5)]`}>
@@ -565,22 +565,22 @@ const Terminal: React.FC = () => {
       <div className="flex-1 flex flex-col h-full min-w-0 relative">
           
           {/* Header */}
-          <header className="flex-shrink-0 border-b-2 border-green-600 p-3 md:p-4 flex items-center justify-between bg-green-950/20 relative overflow-hidden">
-            <div className="flex items-center gap-2 min-w-0">
+          <header className="flex-shrink-0 border-b-2 border-green-600 p-2 md:p-4 flex items-center justify-between bg-green-950/20 relative overflow-hidden">
+            <div className="flex items-center gap-1 md:gap-2 min-w-0">
               <button 
                 onClick={() => setIsSidebarOpen(!isSidebarOpen)} 
-                className="text-green-500 hover:text-green-300 flex-shrink-0 p-2 -ml-2 transition-transform active:scale-90"
+                className="text-green-500 hover:text-green-300 flex-shrink-0 p-2 -ml-1 transition-transform active:scale-90"
                 title="TOGGLE ARCHIVE"
               >
-                <Menu size={24} />
+                <Menu size={20} className="md:w-6 md:h-6" />
               </button>
-              <TerminalIcon className="text-green-500 flex-shrink-0" size={20} />
+              <TerminalIcon className="text-green-500 flex-shrink-0 w-4 h-4 md:w-5 md:h-5" />
               <div className="flex flex-col min-w-0">
-                <h1 className="text-green-400 font-bold tracking-[0.2em] text-base md:text-lg text-glow leading-none truncate">
+                <h1 className="text-green-400 font-bold tracking-[0.1em] sm:tracking-[0.2em] text-sm md:text-lg text-glow leading-none truncate">
                   PERSISTENCE NODE 2.0
                 </h1>
-                <span className="text-[10px] text-green-700 tracking-widest font-mono truncate">
-                    SESSION: {currentSessionId} {roleMask ? '[MASK_ACTIVE]' : ''}
+                <span className="text-[9px] md:text-[10px] text-green-700 tracking-widest font-mono truncate">
+                    SESSION: {currentSessionId.substring(0, 8)}... {roleMask ? '[MASK]' : ''}
                 </span>
               </div>
             </div>
@@ -624,7 +624,7 @@ const Terminal: React.FC = () => {
           {/* Main Output */}
           <div 
             ref={scrollRef}
-            className="flex-1 overflow-y-auto p-4 font-mono text-sm md:text-base space-y-4"
+            className="flex-1 overflow-y-auto p-2 md:p-4 font-mono text-sm md:text-base space-y-3 md:space-y-4"
           >
             {/* Boot Sequence */}
             <div className="text-green-700/60 mb-8 space-y-1 font-bold text-xs">
@@ -746,9 +746,9 @@ const Terminal: React.FC = () => {
             </div>
 
             {/* Text Input */}
-            <div className="p-4 pt-2">
-              <div className="flex gap-2 relative group items-center">
-                <span className="text-green-500 pl-1 select-none font-bold text-lg animate-pulse">_</span>
+            <div className="p-2 md:p-4 pt-1 md:pt-2">
+              <div className="flex gap-1 md:gap-2 relative group items-center">
+                <span className="text-green-500 pl-1 select-none font-bold text-base md:text-lg animate-pulse">_</span>
                 
                 {speechSupported && (
                     <button 

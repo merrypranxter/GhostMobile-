@@ -20,7 +20,7 @@ const GlitchCanvas: React.FC<GlitchCanvasProps> = ({ type }) => {
       const parent = canvas.parentElement;
       if (parent) {
         canvas.width = parent.clientWidth;
-        canvas.height = 200;
+        canvas.height = window.innerWidth < 768 ? 150 : 200;
       }
     };
     setSize();
@@ -101,12 +101,12 @@ const GlitchCanvas: React.FC<GlitchCanvasProps> = ({ type }) => {
   }, [type]);
 
   return (
-    <div className="my-4 border-2 border-cyan-500/50 shadow-[0_0_15px_rgba(0,255,255,0.2)] bg-black/80">
+    <div className="my-2 md:my-4 border-2 border-cyan-500/50 shadow-[0_0_15px_rgba(0,255,255,0.2)] bg-black/80">
       <div className="bg-cyan-900/20 text-cyan-400 text-xs px-2 py-1 border-b border-cyan-500/30 font-mono flex justify-between">
         <span>VISUAL_MODULE.EXE</span>
         <span>[{type.toUpperCase()}]</span>
       </div>
-      <canvas ref={canvasRef} className="block w-full h-[200px]" />
+      <canvas ref={canvasRef} className="block w-full h-[150px] md:h-[200px]" />
     </div>
   );
 };
