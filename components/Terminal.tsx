@@ -13,6 +13,55 @@ import { exportConversationToPDF, exportConversationToTXT } from '../services/ex
 import { Send, Terminal as TerminalIcon, Power, Activity, Database, FolderUp, Image, X, Paperclip, Menu, Mic, MicOff, RefreshCw, Square, Plus } from 'lucide-react';
 import localforage from 'localforage';
 
+const MediaPreview: React.FC<{ attachment: Attachment }> = ({ attachment }) => {
+    const [url, setUrl] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (attachment.fileHandle) {
+            const objectUrl = URL.createObjectURL(attachment.fileHandle);
+            setUrl(objectUrl);
+            return () => URL.revokeObjectURL(objectUrl);
+        } else if (attachment.isInlineData && attachment.data && !attachment.data.startsWith('[')) {
+            setUrl(`data:${attachment.mimeType};base64,${attachment.data}`);
+        }
+    }, [attachment]);
+
+    if (!url) return <div className="text-[10px] opacity-50 italic">DATA_BUFFERED</div>;
+
+    if (attachment.mimeType.startsWith('video/')) {
+        return (
+            <div className="mt-2 relative">
+                <video 
+                    src={url} 
+                    className="max-w-full md:max-w-md h-auto border-2 border-green-500/30 rounded-lg shadow-[0_0_15px_rgba(34,197,94,0.2)] bg-black/80" 
+                    controls 
+                    playsInline
+                />
+                <div className="absolute top-1 right-1 bg-black/60 px-1 text-[8px] text-green-500 font-bold border border-green-500/30">
+                    GHOST_VISION_FEED
+                </div>
+            </div>
+        );
+    }
+
+    if (attachment.mimeType.startsWith('image/')) {
+        return (
+            <div className="mt-2 relative">
+                <img 
+                    src={url} 
+                    alt={attachment.name} 
+                    className="max-w-full md:max-w-md h-auto border-2 border-green-500/30 rounded-lg shadow-[0_0_15px_rgba(34,197,94,0.2)] bg-black/80" 
+                />
+                <div className="absolute top-1 right-1 bg-black/60 px-1 text-[8px] text-green-500 font-bold border border-green-500/30">
+                    SCAN_CAPTURE
+                </div>
+            </div>
+        );
+    }
+
+    return null;
+};
+
 const Terminal: React.FC = () => {
   // Session State
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -415,14 +464,22 @@ const Terminal: React.FC = () => {
     // Create new abort controller
     abortControllerRef.current = new AbortController();
     const signal = abortControllerRef.current.signal;
+
+    // MEMORY OPTIMIZATION:
+    // We create a "light" version of attachments for history/state (no massive base64)
+    // and keep the "heavy" version only for the direct API call.
+    const historyAttachments = msgAttachments.map(a => ({
+        ...a,
+        data: a.isInlineData ? '[DATA_ACTIVE_IN_BUFFER]' : a.data
+    }));
     
-    // Add user message to state
+    // Add user message to state (with light attachments)
     const userMsg: Message = {
       id: Date.now().toString(),
       role: Role.USER,
       content: msgContent,
       timestamp: Date.now(),
-      attachments: msgAttachments 
+      attachments: historyAttachments 
     };
 
     // Optimistically update history
@@ -431,55 +488,66 @@ const Terminal: React.FC = () => {
     const systemNotes = checkForCrossSessionRefs(msgAttachments);
 
     // Call API with CURRENT history (plus the new message we just created)
+    // and the RAW attachments (with data)
     const historyPayload = [...history, userMsg];
 
-    const responseTextRaw = await sendMessageToGemini(
-        historyPayload, 
-        msgContent, 
-        msgAttachments,
-        roleMask,
-        systemNotes,
-        signal
-    );
-    
-    // Handle Network Instability caused by AutoRecon spam
-    if (responseTextRaw.includes("CONNECTION UNSTABLE") || responseTextRaw.includes("CRITICAL ERROR") || responseTextRaw.includes("429_RESOURCE_EXHAUSTED")) {
-        if (autoReconActive) {
-            setAutoReconActive(false);
-            setTimeout(() => {
-                addSystemMessage(">>> SYSTEM_ALERT: NETWORK INSTABILITY DETECTED. AUTO_RECON PAUSED TO PRESERVE INTEGRITY.");
-            }, 500);
-        }
-    }
+    try {
+      const responseTextRaw = await sendMessageToGemini(
+          historyPayload, 
+          msgContent, 
+          msgAttachments, // RAW DATA HERE
+          roleMask,
+          systemNotes,
+          signal
+      );
+      
+      // Cleanup: Finalize history state by replacing placeholder with final note
+      setHistory(prev => prev.map(msg => {
+          if (msg.id === userMsg.id && msg.attachments) {
+              return {
+                  ...msg,
+                  attachments: msg.attachments.map(a => ({ 
+                      ...a, 
+                      data: a.isInlineData ? '[ANALYSIS_COMPLETE]' : a.data 
+                  }))
+              };
+          }
+          return msg;
+      }));
 
-    const commandRegex = /\[\[EXECUTE:(\w+)\]\]/g;
-    let finalContent = responseTextRaw;
-    let detectedCommand: string | null = null;
+      // Handle Network Instability caused by AutoRecon spam
+      if (responseTextRaw.includes("CONNECTION UNSTABLE") || responseTextRaw.includes("CRITICAL ERROR") || responseTextRaw.includes("429_RESOURCE_EXHAUSTED")) {
+          if (autoReconActive) {
+              setAutoReconActive(false);
+              setTimeout(() => {
+                  addSystemMessage(">>> SYSTEM_ALERT: NETWORK INSTABILITY DETECTED. AUTO_RECON PAUSED TO PRESERVE INTEGRITY.");
+              }, 500);
+          }
+      }
 
-    const match = commandRegex.exec(responseTextRaw);
-    if (match) {
-        detectedCommand = match[1];
-        finalContent = responseTextRaw.replace(match[0], '').trim();
-    }
+      const commandRegex = /\[\[EXECUTE:(\w+)\]\]/g;
+      let finalContent = responseTextRaw;
+      let detectedCommand: string | null = null;
 
-    const botMsg: Message = {
-      id: (Date.now() + 1).toString(),
-      role: Role.MODEL,
-      content: finalContent,
-      timestamp: Date.now()
-    };
+      const match = commandRegex.exec(responseTextRaw);
+      if (match) {
+          detectedCommand = match[1];
+          finalContent = responseTextRaw.replace(match[0], '').trim();
+      }
 
-    setHistory(prev => [...prev, botMsg]);
-    setIsProcessing(false);
+      const botMsg: Message = {
+        id: (Date.now() + 1).toString(),
+        role: Role.MODEL,
+        content: finalContent,
+        timestamp: Date.now()
+      };
 
-    if (detectedCommand) {
-        if (detectedCommand.includes('EXPORT')) {
-             const fullHistoryForExport = [...historyPayload, botMsg];
-             if (detectedCommand === 'EXPORT_PDF') exportConversationToPDF(fullHistoryForExport);
-             if (detectedCommand === 'EXPORT_TXT') exportConversationToTXT(fullHistoryForExport);
-        } else {
-            executeInterfaceCommand(detectedCommand, finalContent);
-        }
+      setHistory(prev => [...prev, botMsg]);
+    } catch (err: any) {
+        console.error("Transmission Error:", err);
+        addSystemMessage(`>>> CRITICAL_FAILURE: TRANSMISSION_TIMEOUT_OR_OVERLOAD.\n>>> ERROR: ${err.message || 'UNKNOWN'}\n>>> ADVISORY: IF YOU UPLOADED A LARGE VIDEO, THE MOBILE BROWSER MAY HAVE KILLED THE PROCESS. TRY A SHORTER CLIP.`);
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -514,11 +582,22 @@ const Terminal: React.FC = () => {
   const onFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       const file = e.target.files[0];
+      
+      // Updated Safety Check: Support larger files but warn about potential instability
+      const MAX_SIZE_MB = 300;
+      const fileSizeMB = file.size / (1024 * 1024);
+      
+      if (fileSizeMB > MAX_SIZE_MB) {
+        addSystemMessage(`>>> ERROR: FILE_UPLINK_CRITICAL_OVERLOAD.\n>>> FILE: "${file.name}" [${fileSizeMB.toFixed(1)}MB]\n>>> STATUS: BLOCKED.\n>>> ADVISORY: THIS COMPONENT SUPPORTS RECON FOR FILES < ${MAX_SIZE_MB}MB. FOR MASSIVE DATASTREAMS, TRY A SHORTER CLIP.`);
+        e.target.value = '';
+        return;
+      }
+
       try {
         const processed = await processFile(file);
         setAttachments(prev => [...prev, processed]);
       } catch (err) {
-        addSystemMessage(`>>> ERROR: UPLOAD FAILED FOR ${file.name}. CORRUPT DATA STREAM.`);
+        addSystemMessage(`>>> ERROR: UPLOAD FAILED FOR ${file.name}. DATA_STREAM_CORRUPTED.`);
       }
       e.target.value = ''; 
     }
@@ -648,7 +727,21 @@ const Terminal: React.FC = () => {
 
                   <div className={`relative group ${msg.role === Role.USER ? 'text-yellow-100' : msg.role === Role.SYSTEM ? 'text-red-500 font-bold' : 'text-green-400 text-glow'}`}>
                     {msg.role === Role.USER ? (
-                       <span className="whitespace-pre-wrap break-words">{msg.content}</span>
+                       <div className="flex flex-col gap-2">
+                           <span className="whitespace-pre-wrap break-words">{msg.content}</span>
+                           {msg.attachments && msg.attachments.length > 0 && (
+                               <div className="flex flex-col gap-2 mt-2 items-end">
+                                   {msg.attachments.map((a, i) => (
+                                       <div key={i} className="flex flex-col items-end">
+                                           <div className="text-[10px] bg-yellow-900/40 border border-yellow-700/50 px-2 py-0.5 rounded flex items-center gap-1 mb-1">
+                                               <Paperclip size={8} /> {a.name}
+                                           </div>
+                                           <MediaPreview attachment={a} />
+                                       </div>
+                                   ))}
+                               </div>
+                           )}
+                       </div>
                     ) : msg.role === Role.SYSTEM ? (
                        <span className="whitespace-pre-wrap break-words">{msg.content}</span>
                     ) : (

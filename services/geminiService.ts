@@ -1,6 +1,7 @@
 import { GoogleGenAI, GenerateContentResponse, FunctionDeclaration, Type } from "@google/genai";
 import { Message, Role, Attachment } from "../types";
 import { SYSTEM_INSTRUCTION } from "../constants";
+import { readFileAsBase64 } from "./fileService";
 
 // Initialize the client lazily to ensure we use the most up-to-date API key
 const getAIClient = () => {
@@ -105,31 +106,40 @@ export const sendMessageToGemini = async (
 
       // 2. Build Current Message Parts
       const currentParts: any[] = [];
-      let currentTotalChars = 0;
       
-      // Add Attachments first
-      attachments.forEach(att => {
+      // Add Attachments first (Deferred Loading for large files)
+      // Process one by one to avoid multiple massive strings in memory simultaneously
+      for (const att of attachments) {
         if (att.isInlineData) {
-          // Inline data (images/audio) are usually large, but they count differently in tokens.
-          // We'll just add them and hope for the best, or limit their count.
-          currentParts.push({
-            inlineData: {
-              mimeType: att.mimeType,
-              data: att.data
-            }
-          });
+          let base64 = att.data;
+
+          // MEMORY OPTIMIZATION: If data is stripped or deferred, load from handle now
+          if (!base64 && att.fileHandle) {
+            console.log(`[GEMINI_SERVICE] ACQUIRING_BUFFER for ${att.name}...`);
+            base64 = await readFileAsBase64(att.fileHandle);
+          }
+
+          if (base64) {
+            currentParts.push({
+              inlineData: {
+                mimeType: att.mimeType,
+                data: base64
+              }
+            });
+            // Hint for garbage collection (though not guaranteed in JS)
+            base64 = ""; 
+          }
         } else {
           // Text/Hex content - Truncate if it's too big
           let data = att.data;
-          if (data.length > MAX_MSG_CHARS * 5) { // Allow files to be bigger than chat messages
+          if (data.length > MAX_MSG_CHARS * 5) {
               data = data.substring(0, MAX_MSG_CHARS * 5) + "\n\n[FILE_CONTENT_TRUNCATED_FOR_TOKEN_SAFETY]";
           }
           currentParts.push({ text: data });
-          currentTotalChars += data.length;
         }
-      });
+      }
 
-      // Add User Prompt with potential System Notes (Cross-session refs, etc)
+      // Add User Prompt with potential System Notes
       let finalPrompt = newMessage;
       if (systemNotes) {
           finalPrompt = `${systemNotes}\n\n${newMessage}`;
@@ -141,12 +151,19 @@ export const sendMessageToGemini = async (
       }
       
       currentParts.push({ text: finalPrompt });
-      currentTotalChars += finalPrompt.length;
 
       contents.push({
         role: 'user',
         parts: currentParts
       });
+
+      // --- CRITICAL MEMORY GUARD: Final Size Check ---
+      const estimatedPayloadSize = JSON.stringify(contents).length;
+      console.log(`[GEMINI_SERVICE] TRANSMISSION_ESTIMATE: ${(estimatedPayloadSize / (1024 * 1024)).toFixed(2)} MB`);
+      
+      if (estimatedPayloadSize > 300 * 1024 * 1024) { 
+          throw new Error("DATA_DENSITY_CRITICAL: Payload exceeds safety buffer for this link. Reduce attachment size.");
+      }
 
       // Final Check: If the total payload is still too large, we might need to drop history or attachments
       // For now, we've truncated individual parts.

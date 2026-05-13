@@ -17,6 +17,7 @@ export interface Attachment {
   mimeType: string;
   data: string; // Base64 or Text content depending on type
   isInlineData: boolean; // true for media (base64), false for text/hex
+  fileHandle?: File; // Keep reference to avoid loading massive strings into state
 }
 
 export interface Session {

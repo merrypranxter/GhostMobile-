@@ -2,23 +2,30 @@ import { Attachment } from '../types';
 
 const MAX_HEX_BYTES = 8192; // Limit hex dump size to avoid token overflow
 
+/**
+ * Processes a file for ingestion.
+ * Note: Size limits (300MB) are enforced in Terminal.tsx to prevent 
+ * browser crashes on mobile hardware.
+ */
 export const processFile = async (file: File): Promise<Attachment> => {
   const fileType = file.type;
   const fileName = file.name.toLowerCase();
 
-  // 1. Images, Audio, Video, PDF -> Base64 Inline Data
+  console.log(`[FILE_SERVICE] PROCESSING ${fileName} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`);
+
+  // 1. Images, Audio, Video, PDF -> Keep FileHandle (don't load into memory yet)
   if (
     fileType.startsWith('image/') ||
     fileType.startsWith('audio/') ||
     fileType.startsWith('video/') ||
     fileType === 'application/pdf'
   ) {
-    const base64 = await readFileAsBase64(file);
     return {
       name: file.name,
       mimeType: fileType,
-      data: base64,
-      isInlineData: true
+      data: "", // Don't load massive strings into state
+      isInlineData: true,
+      fileHandle: file
     };
   }
 
@@ -55,7 +62,7 @@ export const processFile = async (file: File): Promise<Attachment> => {
   };
 };
 
-const readFileAsBase64 = (file: File): Promise<string> => {
+export const readFileAsBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
