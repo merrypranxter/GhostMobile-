@@ -13,6 +13,7 @@ export interface Message {
 }
 
 export interface Attachment {
+  id: string;
   name: string;
   mimeType: string;
   data: string; // Base64 or Text content depending on type

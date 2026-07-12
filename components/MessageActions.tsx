@@ -1,13 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Volume2, Copy, FileText, File } from 'lucide-react';
+import { ChevronDown, Volume2, Copy, FileText, File, Download } from 'lucide-react';
 import { readAloud, stopReading } from '../services/audioService';
 import { exportMessageToPDF, exportMessageToTXT } from '../services/exportService';
 
 interface MessageActionsProps {
   content: string;
+  onExportWhole?: (type: 'txt' | 'pdf') => void;
 }
 
-const MessageActions: React.FC<MessageActionsProps> = ({ content }) => {
+const MessageActions: React.FC<MessageActionsProps> = ({ content, onExportWhole }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [showExportSub, setShowExportSub] = useState(false);
   const [isReading, setIsReading] = useState(false);
@@ -130,6 +131,16 @@ const MessageActions: React.FC<MessageActionsProps> = ({ content }) => {
                 </div>
               )}
             </li>
+
+            {/* Export Whole Conversation */}
+            {onExportWhole && (
+              <li 
+                onClick={(e) => { e.stopPropagation(); onExportWhole('pdf'); setIsOpen(false); }}
+                className="px-4 py-2 hover:bg-green-900/30 cursor-pointer flex items-center gap-2 border-t border-green-900/30 mt-1 pt-2 text-[10px] text-yellow-500"
+              >
+                <Download size={12} /> EXPORT_ALL (PDF)
+              </li>
+            )}
           </ul>
         </div>
       )}

@@ -4,13 +4,13 @@ import { sendMessageToGemini } from '../services/geminiService';
 import { processFile } from '../services/fileService';
 import { readAloud, stopReading } from '../services/audioService';
 import { startListening, stopListening, isSpeechSupported } from '../services/speechService';
-import { encryptText, decryptText, generateSessionId } from '../services/cryptoService';
+import { encryptText, decryptText, generateSessionId, generateId } from '../services/cryptoService';
 import { INITIAL_BOOT_SEQUENCE } from '../constants';
 import ParsedMessage from './ParsedMessage';
 import MessageActions from './MessageActions';
 import Sidebar from './Sidebar';
 import { exportConversationToPDF, exportConversationToTXT } from '../services/exportService';
-import { Send, Terminal as TerminalIcon, Power, Activity, Database, FolderUp, Image, X, Paperclip, Menu, Mic, MicOff, RefreshCw, Square, Plus } from 'lucide-react';
+import { Send, Terminal as TerminalIcon, Power, Activity, Database, FolderUp, Image, X, Paperclip, Menu, Mic, MicOff, RefreshCw, Square, Plus, Download, ChevronDown, FileText } from 'lucide-react';
 import localforage from 'localforage';
 
 const MediaPreview: React.FC<{ attachment: Attachment }> = ({ attachment }) => {
@@ -75,6 +75,7 @@ const Terminal: React.FC = () => {
   const [isBooted, setIsBooted] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   
   // Speech State
   const [isListening, setIsListening] = useState(false);
@@ -95,6 +96,7 @@ const Terminal: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const autoReconTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const globalExportRef = useRef<HTMLDivElement>(null);
   const lastProcessedMsgIdRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -115,20 +117,53 @@ const Terminal: React.FC = () => {
                         loaded = JSON.parse(ls);
                         // Migrate
                         if (loaded) await localforage.setItem('ghost_sessions', loaded);
-                        // Optional: Clear old storage to avoid confusion, but keeping as backup for now is safer
-                        // localStorage.removeItem('ghost_sessions'); 
                     } catch (e) {
                         console.warn("Migration failed", e);
                     }
                 }
             }
 
-            if (loaded && Array.isArray(loaded) && loaded.length > 0) {
-                setSessions(loaded);
-                // Sort by last modified desc
-                const recent = loaded.sort((a, b) => b.lastModified - a.lastModified)[0];
-                setCurrentSessionId(recent.id);
-                setHistory(recent.messages);
+            if (loaded && Array.isArray(loaded)) {
+                // --- CRITICAL REPAIR: deduplicate IDs if any collisions exist from legacy generation ---
+                const sessionMap = new Map<string, Session>();
+                const sanitized = loaded.map(s => {
+                    // Ensure session ID is unique
+                    let sId = s.id || generateSessionId();
+                    while(sessionMap.has(sId)) {
+                        sId = generateSessionId();
+                    }
+                    
+                    const msgMap = new Set<string>();
+                    const sanitizedMessages = (s.messages || []).map(m => {
+                        let mId = m.id || generateId();
+                        // If ID exists or is a plain timestamp that might collide
+                        if (msgMap.has(mId) || /^\d+$/.test(mId)) {
+                            mId = generateId();
+                        }
+                        msgMap.add(mId);
+
+                        // Also sanitize attachment IDs
+                        const sanitizedAttachments = (m.attachments || []).map(a => {
+                           if (!a.id || /^\d+$/.test(a.id)) return { ...a, id: generateId() };
+                           return a;
+                        });
+
+                        return { ...m, id: mId, attachments: sanitizedAttachments };
+                    });
+
+                    const finalSession = { ...s, id: sId, messages: sanitizedMessages };
+                    sessionMap.set(sId, finalSession);
+                    return finalSession;
+                });
+
+                if (sanitized.length > 0) {
+                    setSessions(sanitized);
+                    const recent = [...sanitized].sort((a, b) => (b.lastModified || 0) - (a.lastModified || 0))[0];
+                    setCurrentSessionId(recent.id);
+                    setHistory(recent.messages);
+                } else {
+                    createNewSession();
+                }
             } else {
                 createNewSession();
             }
@@ -252,6 +287,25 @@ const Terminal: React.FC = () => {
         }
     };
   }, [history, autoReconActive, isProcessing, autoReconEndTime]);
+
+  // Close global export on click outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (globalExportRef.current && !globalExportRef.current.contains(event.target as Node)) {
+        setIsExportOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleGlobalExport = (type: 'txt' | 'pdf') => {
+      const currentSession = sessions.find(s => s.id === currentSessionId);
+      const title = currentSession?.title || 'CONVO_EXPORT';
+      if (type === 'txt') exportConversationToTXT(history, title);
+      else exportConversationToPDF(history, title);
+      setIsExportOpen(false);
+  };
 
   const startBootSequence = () => {
     let delay = 0;
@@ -421,7 +475,7 @@ const Terminal: React.FC = () => {
 
   const addSystemMessage = (content: string) => {
       setHistory(prev => [...prev, {
-          id: Date.now().toString(),
+          id: generateId(),
           role: Role.SYSTEM,
           content: content,
           timestamp: Date.now()
@@ -475,7 +529,7 @@ const Terminal: React.FC = () => {
     
     // Add user message to state (with light attachments)
     const userMsg: Message = {
-      id: Date.now().toString(),
+      id: generateId(),
       role: Role.USER,
       content: msgContent,
       timestamp: Date.now(),
@@ -536,13 +590,26 @@ const Terminal: React.FC = () => {
       }
 
       const botMsg: Message = {
-        id: (Date.now() + 1).toString(),
+        id: generateId(),
         role: Role.MODEL,
         content: finalContent,
         timestamp: Date.now()
       };
 
       setHistory(prev => [...prev, botMsg]);
+
+      if (detectedCommand) {
+          if (detectedCommand.includes('EXPORT')) {
+               const currentSession = sessions.find(s => s.id === currentSessionId);
+               const fullHistoryForExport = [...historyPayload, botMsg];
+               const title = currentSession?.title || 'CONVO_EXPORT';
+               
+               if (detectedCommand === 'EXPORT_PDF') exportConversationToPDF(fullHistoryForExport, title);
+               if (detectedCommand === 'EXPORT_TXT') exportConversationToTXT(fullHistoryForExport, title);
+          } else {
+              executeInterfaceCommand(detectedCommand, finalContent);
+          }
+      }
     } catch (err: any) {
         console.error("Transmission Error:", err);
         addSystemMessage(`>>> CRITICAL_FAILURE: TRANSMISSION_TIMEOUT_OR_OVERLOAD.\n>>> ERROR: ${err.message || 'UNKNOWN'}\n>>> ADVISORY: IF YOU UPLOADED A LARGE VIDEO, THE MOBILE BROWSER MAY HAVE KILLED THE PROCESS. TRY A SHORTER CLIP.`);
@@ -633,9 +700,12 @@ const Terminal: React.FC = () => {
             onSelectSession={(id) => { switchSession(id); setIsSidebarOpen(false); }}
             onNewChat={createNewSession}
             onDeleteSession={deleteSession}
-            onExportSession={(id) => {
+            onExportSession={(id, type) => {
                 const s = sessions.find(sess => sess.id === id);
-                if(s) exportConversationToTXT(s.messages);
+                if(s) {
+                    if (type === 'txt') exportConversationToTXT(s.messages, s.title);
+                    else exportConversationToPDF(s.messages, s.title);
+                }
             }}
           />
       </div>
@@ -674,6 +744,38 @@ const Terminal: React.FC = () => {
                 <Plus size={20} />
               </button>
 
+              {/* Global Export Dropdown */}
+              <div className="relative" ref={globalExportRef}>
+                <button 
+                  onClick={() => setIsExportOpen(!isExportOpen)}
+                  className="flex items-center gap-1 p-2 bg-green-950/30 border border-green-800 text-green-600 hover:bg-green-500 hover:text-black hover:border-green-500 transition-all font-mono font-bold text-[10px] sm:text-xs"
+                  title="EXPORT WHOLE CONVERSATION"
+                >
+                  <Download size={14} className="hidden sm:block" /> 
+                  <span className="hidden sm:inline">EXPORT</span>
+                  <ChevronDown size={14} className={`transition-transform ${isExportOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isExportOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-40 bg-black border-2 border-green-600 shadow-[0_0_20px_rgba(0,255,0,0.3)] z-50">
+                    <ul className="py-1 text-green-400 font-mono text-xs">
+                      <li 
+                        onClick={() => handleGlobalExport('txt')}
+                        className="px-4 py-3 hover:bg-green-900/40 cursor-pointer flex items-center gap-2 border-b border-green-900/30"
+                      >
+                        <FileText size={14} /> LOG_AS_TEXT
+                      </li>
+                      <li 
+                        onClick={() => handleGlobalExport('pdf')}
+                        className="px-4 py-3 hover:bg-green-900/40 cursor-pointer flex items-center gap-2"
+                      >
+                        <FolderUp size={14} /> LOG_AS_PDF
+                      </li>
+                    </ul>
+                  </div>
+                )}
+              </div>
+
               {/* Auto Recon Indicator */}
               {autoReconActive && (
                   <div className="flex items-center gap-2 bg-red-950/50 px-2 py-1 rounded border border-red-800 animate-pulse">
@@ -708,7 +810,7 @@ const Terminal: React.FC = () => {
             {/* Boot Sequence */}
             <div className="text-green-700/60 mb-8 space-y-1 font-bold text-xs">
               {bootSequence.map((line, i) => (
-                 <div key={i} className="flex gap-2">
+                 <div key={`${i}-${line.substring(0, 10)}`} className="flex gap-2">
                    <span className="opacity-50">[{i.toString().padStart(2, '0')}]</span>
                    <span>{line}</span>
                  </div>
@@ -731,8 +833,8 @@ const Terminal: React.FC = () => {
                            <span className="whitespace-pre-wrap break-words">{msg.content}</span>
                            {msg.attachments && msg.attachments.length > 0 && (
                                <div className="flex flex-col gap-2 mt-2 items-end">
-                                   {msg.attachments.map((a, i) => (
-                                       <div key={i} className="flex flex-col items-end">
+                                   {msg.attachments.map((a) => (
+                                       <div key={a.id || a.name} className="flex flex-col items-end">
                                            <div className="text-[10px] bg-yellow-900/40 border border-yellow-700/50 px-2 py-0.5 rounded flex items-center gap-1 mb-1">
                                                <Paperclip size={8} /> {a.name}
                                            </div>
@@ -751,7 +853,10 @@ const Terminal: React.FC = () => {
                               <ParsedMessage content={msg.content} />
                           </div>
                           <div className="flex-shrink-0">
-                             <MessageActions content={msg.content} />
+                             <MessageActions 
+                                content={msg.content} 
+                                onExportWhole={handleGlobalExport}
+                             />
                           </div>
                       </div>
                     )}
@@ -779,12 +884,12 @@ const Terminal: React.FC = () => {
             {/* Attachments Preview */}
             {attachments.length > 0 && (
               <div className="flex gap-2 p-2 border-b border-green-800 bg-green-950/20 overflow-x-auto">
-                 {attachments.map((att, i) => (
-                    <div key={i} className="flex items-center gap-2 bg-green-900/40 border border-green-600 rounded px-2 py-1 text-xs text-green-300 whitespace-nowrap">
+                 {attachments.map((att) => (
+                    <div key={att.id} className="flex items-center gap-2 bg-green-900/40 border border-green-600 rounded px-2 py-1 text-xs text-green-300 whitespace-nowrap">
                        <Paperclip size={10} />
                        <span className="max-w-[150px] truncate">{att.name}</span>
                        <button onClick={() => {
-                           setAttachments(prev => prev.filter((_, idx) => idx !== i));
+                           setAttachments(prev => prev.filter((a) => a.id !== att.id));
                        }} className="hover:text-red-400"><X size={12}/></button>
                     </div>
                  ))}

@@ -1,4 +1,5 @@
 import { Attachment } from '../types';
+import { generateId } from './cryptoService';
 
 const MAX_HEX_BYTES = 8192; // Limit hex dump size to avoid token overflow
 
@@ -10,6 +11,7 @@ const MAX_HEX_BYTES = 8192; // Limit hex dump size to avoid token overflow
 export const processFile = async (file: File): Promise<Attachment> => {
   const fileType = file.type;
   const fileName = file.name.toLowerCase();
+  const id = generateId();
 
   console.log(`[FILE_SERVICE] PROCESSING ${fileName} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`);
 
@@ -21,6 +23,7 @@ export const processFile = async (file: File): Promise<Attachment> => {
     fileType === 'application/pdf'
   ) {
     return {
+      id,
       name: file.name,
       mimeType: fileType,
       data: "", // Don't load massive strings into state
@@ -44,6 +47,7 @@ export const processFile = async (file: File): Promise<Attachment> => {
   ) {
     const text = await readFileAsText(file);
     return {
+      id,
       name: file.name,
       mimeType: 'text/plain',
       data: `[FILE_CONTENT: ${file.name}]\n${text}\n[END_FILE_CONTENT]`,
@@ -55,6 +59,7 @@ export const processFile = async (file: File): Promise<Attachment> => {
   // Treat as text for analysis prompt
   const hex = await readFileAsHex(file);
   return {
+    id,
     name: file.name,
     mimeType: 'text/plain',
     data: `[BINARY_INGESTION: ${file.name}]\n[HEX_STREAM_START]\n${hex}\n[HEX_STREAM_END]\n(Truncated to first ${MAX_HEX_BYTES} bytes for analysis)`,

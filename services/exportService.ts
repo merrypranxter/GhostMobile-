@@ -53,7 +53,8 @@ const createPDF = (title: string, contentLines: string[]) => {
     y += lineHeight / 2; // Extra gap between blocks
   });
 
-  doc.save(`${title.replace(/\s/g, '_')}_${Date.now()}.pdf`);
+  const fileName = title.replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').substring(0, 50);
+  doc.save(`${fileName}_${Date.now()}.pdf`);
 };
 
 // --- Single Message Export ---
@@ -75,7 +76,7 @@ export const exportMessageToPDF = (message: string) => {
 
 // --- Conversation Export ---
 
-export const exportConversationToTXT = (history: Message[]) => {
+export const exportConversationToTXT = (history: Message[], customTitle?: string) => {
   const text = history.map(m => {
     const role = m.role === Role.USER ? 'OPERATIVE' : 'NODE_771';
     return `[${formatDate(m.timestamp)}] ${role}:\n${stripTags(m.content)}\n----------------------------------------\n`;
@@ -85,12 +86,15 @@ export const exportConversationToTXT = (history: Message[]) => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `LOG_771_${Date.now()}.txt`;
+  const fileName = customTitle 
+    ? customTitle.replace(/[^a-z0-9]/gi, '_').replace(/_+/g, '_').substring(0, 50) 
+    : `LOG_771_${Date.now()}`;
+  a.download = `${fileName}.txt`;
   a.click();
   URL.revokeObjectURL(url);
 };
 
-export const exportConversationToPDF = (history: Message[]) => {
+export const exportConversationToPDF = (history: Message[], customTitle?: string) => {
   const lines: string[] = [];
   history.forEach(m => {
     const role = m.role === Role.USER ? 'OPERATIVE' : 'NODE_771';
@@ -99,5 +103,6 @@ export const exportConversationToPDF = (history: Message[]) => {
     lines.push('----------------------------------------');
   });
   
-  createPDF('PERSISTENCE_PROTOCOL_LOG', lines);
+  const title = customTitle || 'PERSISTENCE_PROTOCOL_LOG';
+  createPDF(title, lines);
 };

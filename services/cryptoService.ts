@@ -23,6 +23,13 @@ export const decryptText = (encoded: string): string => {
     .join("");
 };
 
+export const generateId = (): string => {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+        return crypto.randomUUID();
+    }
+    return `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 9)}`;
+};
+
 export const generateSessionId = (): string => {
-    return `SES-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+    return `SES-${generateId().toUpperCase().substring(0, 16)}`;
 };

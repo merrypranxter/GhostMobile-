@@ -9,7 +9,7 @@ interface SidebarProps {
   onSelectSession: (id: string) => void;
   onNewChat: () => void;
   onDeleteSession: (id: string) => void;
-  onExportSession: (id: string) => void;
+  onExportSession: (id: string, type: 'txt' | 'pdf') => void;
 }
 
 const Sidebar: React.FC<SidebarProps> = ({ 
@@ -89,11 +89,18 @@ const Sidebar: React.FC<SidebarProps> = ({
                 {/* Actions */}
                 <div className="flex justify-end gap-2 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button 
-                        onClick={(e) => { e.stopPropagation(); onExportSession(session.id); }}
+                        onClick={(e) => { e.stopPropagation(); onExportSession(session.id, 'txt'); }}
                         className="text-green-600 hover:text-green-300" 
-                        title="EXPORT"
+                        title="EXPORT TXT"
                     >
                         <FileText size={12} />
+                    </button>
+                    <button 
+                        onClick={(e) => { e.stopPropagation(); onExportSession(session.id, 'pdf'); }}
+                        className="text-green-600 hover:text-green-300" 
+                        title="EXPORT PDF"
+                    >
+                        <Download size={12} />
                     </button>
                     <button 
                         onClick={(e) => { e.stopPropagation(); onDeleteSession(session.id); }}
