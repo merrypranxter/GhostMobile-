@@ -1,0 +1,8 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Functions live in netlify/functions (Node) and netlify/edge-functions (Deno).
+# Their URLs (/api/ghost-chat, /api/ghost-image) are set inside each file via `config.path`.
+[functions]
+  node_bundler = "esbuild"
