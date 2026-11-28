@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Message, Role, Attachment, Session } from '../types';
-import { sendMessageToGemini } from '../services/geminiService';
+import { sendMessageToGemini } from '../services/llmService'; // was ../services/geminiService
 import { processFile } from '../services/fileService';
 import { readAloud, stopReading } from '../services/audioService';
 import { startListening, stopListening, isSpeechSupported } from '../services/speechService';
